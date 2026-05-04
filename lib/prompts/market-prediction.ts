@@ -17,6 +17,9 @@ export function buildMarketPredictionPrompt(
     pmi,
     putCallRatio,
     bitcoin,
+    kospi,
+    kosdaq,
+    samsungElec,
   } = dashboardData.indicators;
 
   return `You are a senior macro strategist. Produce a precise 1–2 week US equity market outlook.
@@ -41,6 +44,11 @@ export function buildMarketPredictionPrompt(
 [Sentiment]
 • OECD Manufacturing Confidence: ${pmi.value.toFixed(2)} (${formatPeriodChanges(pmi, true)})
 • VIX: ${putCallRatio.value.toFixed(2)} (${formatPeriodChanges(putCallRatio)})
+
+[Korean Market]
+• KOSPI: ${kospi.value.toFixed(2)} (${formatPeriodChanges(kospi)})
+• KOSDAQ: ${kosdaq.value.toFixed(2)} (${formatPeriodChanges(kosdaq)})
+• Samsung Electronics: ${samsungElec.value.toLocaleString()} KRW (${formatPeriodChanges(samsungElec)})
 
 === ANALYSIS FRAMEWORK (follow steps in order) ===
 
@@ -72,7 +80,13 @@ D) Risk Appetite — risk-on or risk-off?
    • VIX 15-20 → normal, direction matters more than level
    • VIX>25 + HYS widening + BTC↓ → risk-off / de-leveraging
 
-Synthesize A–D: What is the dominant macro regime RIGHT NOW, and is it shifting?
+E) Korean Market Context — localized strength or weakness?
+   Signal cluster: KOSPI/KOSDAQ trend + Samsung Electronics + DXY
+   • KOSPI/KOSDAQ↑ + Samsung↑ + DXY↓ → strong local momentum, foreign inflows
+   • KOSPI/KOSDAQ↓ + Samsung↓ + DXY↑ → local weakness, capital flight risk
+   • Divergence between KOSPI and KOSDAQ often indicates shift from large-cap to growth/small-cap
+
+Synthesize A–E: What is the dominant macro regime RIGHT NOW, and how does it specifically impact the Korean market?
 
 **STEP 2 — News & Policy Catalysts (20% weight)**
 
@@ -122,7 +136,7 @@ The macro regime (Step 1) is the PRIMARY driver. Steps 2-3 can override ONLY if 
 Respond ONLY with this JSON:
 {
   "sentiment": "bullish" | "bearish" | "neutral",
-  "reasoning": "6-8 sentences. Structure: (1) 매크로 레짐 종합 판단 — 금융환경/성장/인플레/리스크 클러스터 교차 분석 결과, (2) 주요 정책/경제 이벤트 및 시장 반영 여부, (3) 지정학적 리스크 평가 및 전이 경로, (4) 향후 1-2주 순 전망",
+  "reasoning": "6-8 sentences. Structure: (1) 글로벌 매크로 레짐 종합 판단 — 금융환경/성장/인플레/리스크 클러스터 교차 분석 결과, (2) 한국 시장 특이점 — KOSPI/KOSDAQ 및 삼성전자 등 주요 지표와 환율(DXY)의 상관관계 분석, (3) 주요 정책/경제 이벤트 및 시장 반영 여부, (4) 지정학적 리스크 평가 및 전이 경로, (5) 향후 1-2주 순 전망",
   "risks": ["risk1", "risk2", "risk3", "risk4"]
 }
 

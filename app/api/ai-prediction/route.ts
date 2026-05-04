@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { generateMarketPrediction } from '@/lib/api/gemini';
 import { geminiCache } from '@/lib/cache/gemini-cache-redis';
+import { sqliteCache } from '@/lib/cache/sqlite-cache';
 import { DashboardData } from '@/lib/types/indicators';
 import {
   GeminiModelName,
@@ -40,18 +41,30 @@ export async function POST(request: Request) {
   }
 
   try {
-    // Check cache first
+    // 1. Check SQLite for today's analysis (Persistent Daily Cache)
+    const dailyPrediction = sqliteCache.getDailyPrediction(modelName);
+    if (dailyPrediction) {
+      console.log(`[API] Returning today's stored analysis from SQLite (model: ${modelName})`);
+      return NextResponse.json(dailyPrediction);
+    }
+
+    // 2. Check Redis cache (Short-term / Similarity fallback)
     const cachedPrediction = await geminiCache.getPrediction(dashboardData, modelName);
     if (cachedPrediction) {
-      console.log(`[API] Returning cached Gemini prediction (model: ${modelName})`);
+      console.log(`[API] Returning cached Gemini prediction from Redis (model: ${modelName})`);
+      
+      // Store in SQLite for the rest of the day
+      sqliteCache.setDailyPrediction(modelName, cachedPrediction);
+      
       return NextResponse.json(cachedPrediction);
     }
 
-    // Cache miss - generate new prediction
+    // 3. Cache miss - generate new prediction
     console.log(`[API] Cache miss - generating new Gemini prediction (model: ${modelName})`);
     const prediction = await generateMarketPrediction(dashboardData, modelName);
 
-    // Store in cache
+    // 4. Store in both caches
+    sqliteCache.setDailyPrediction(modelName, prediction);
     await geminiCache.setPrediction(dashboardData, prediction, modelName);
 
     return NextResponse.json(prediction);

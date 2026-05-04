@@ -4,6 +4,9 @@ import { useEffect, useState, useCallback } from 'react';
 import { DashboardData, IndicatorComments } from '@/lib/types/indicators';
 import IndicatorCard from './IndicatorCard';
 import AIPrediction from './AIPrediction';
+import KoreanStocksView from './KoreanStocksView';
+import StockPriceChart from './StockPriceChart';
+import { KStock } from '@/lib/api/korean-stocks';
 
 export default function Dashboard() {
   const [data, setData] = useState<DashboardData | null>(null);
@@ -11,6 +14,8 @@ export default function Dashboard() {
   const [error, setError] = useState<string | null>(null);
   const [isLoadingComments, setIsLoadingComments] = useState(false);
   const [aiComments, setAiComments] = useState<IndicatorComments>({});
+  const [activeTab, setActiveTab] = useState<'global' | 'korean'>('korean');
+  const [favorites, setFavorites] = useState<KStock[]>([]);
 
   const fetchComments = useCallback(async (indicators: DashboardData['indicators']) => {
     try {
@@ -63,9 +68,25 @@ export default function Dashboard() {
     }
   }, [fetchComments]);
 
+  const fetchFavorites = useCallback(async () => {
+    try {
+      const res = await fetch('/api/stocks/korean?favorites=true');
+      const data = await res.json();
+      setFavorites(data.stocks || []);
+    } catch (err) {
+      console.error('Failed to fetch favorites:', err);
+    }
+  }, []);
+
   useEffect(() => {
     fetchIndicators();
   }, [fetchIndicators]);
+
+  useEffect(() => {
+    if (activeTab === 'global') {
+      fetchFavorites();
+    }
+  }, [activeTab, fetchFavorites]);
 
   // Generate filename with timestamp: trade-dashboard-YYYY-MM-DD-HH-MM.json
   const generateFileName = (): string => {
@@ -149,43 +170,115 @@ export default function Dashboard() {
         <h1 className="text-3xl font-bold text-zinc-900 dark:text-zinc-50 mb-2">
           Trade Dashboard
         </h1>
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <p className="text-sm text-zinc-500 dark:text-zinc-400">
-            Market indicators updated at {new Date(data.timestamp).toLocaleString()}
+            {activeTab === 'global' 
+              ? `Market indicators updated at ${data ? new Date(data.timestamp).toLocaleString() : '-'}`
+              : 'Korean stock market listings from Daum Finance'}
           </p>
-          <button
-            onClick={downloadJSON}
-            className="px-4 py-2 bg-zinc-900 dark:bg-zinc-50 text-white dark:text-zinc-900 rounded-xl hover:bg-zinc-700 dark:hover:bg-zinc-200 transition-all hover:scale-105 hover:shadow-lg backdrop-blur-sm flex items-center gap-2 text-sm font-medium"
-            title="Download all indicator data as JSON file"
-          >
-            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
-            </svg>
-            <span>Export Indicators JSON</span>
-          </button>
+          
+          <div className="flex items-center gap-2 p-1 bg-zinc-100 dark:bg-zinc-800/50 rounded-2xl w-fit">
+            <button
+              onClick={() => setActiveTab('global')}
+              className={`px-4 py-1.5 rounded-xl text-sm font-medium transition-all ${
+                activeTab === 'global'
+                  ? 'bg-white dark:bg-zinc-700 text-zinc-900 dark:text-zinc-50 shadow-sm'
+                  : 'text-zinc-500 hover:text-zinc-700 dark:hover:text-zinc-300'
+              }`}
+            >
+              Global Market
+            </button>
+            <button
+              onClick={() => setActiveTab('korean')}
+              className={`px-4 py-1.5 rounded-xl text-sm font-medium transition-all ${
+                activeTab === 'korean'
+                  ? 'bg-white dark:bg-zinc-700 text-zinc-900 dark:text-zinc-50 shadow-sm'
+                  : 'text-zinc-500 hover:text-zinc-700 dark:hover:text-zinc-300'
+              }`}
+            >
+              국내주식
+            </button>
+          </div>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 mb-8">
-        {/* Macro Indicators (6 cards) - Rows 1-2 */}
-        <IndicatorCard indicator={data.indicators.us10yYield} aiComment={aiComments.US10Y} isLoadingComments={isLoadingComments} index={0} />
-        <IndicatorCard indicator={data.indicators.dxy} aiComment={aiComments.DXY} isLoadingComments={isLoadingComments} index={1} />
-        <IndicatorCard indicator={data.indicators.highYieldSpread} aiComment={aiComments.HYS} isLoadingComments={isLoadingComments} index={2} />
-        <IndicatorCard indicator={data.indicators.m2MoneySupply} aiComment={aiComments.M2} isLoadingComments={isLoadingComments} index={3} />
-        <IndicatorCard indicator={data.indicators.cpi} aiComment={aiComments.CPI} isLoadingComments={isLoadingComments} index={4} />
-        <IndicatorCard indicator={data.indicators.payems} aiComment={aiComments.PAYEMS} isLoadingComments={isLoadingComments} index={5} />
+      {activeTab === 'global' ? (
+        <>
+          <div className="flex justify-end mb-6">
+            <button
+              onClick={downloadJSON}
+              className="px-4 py-2 bg-zinc-900 dark:bg-zinc-50 text-white dark:text-zinc-900 rounded-xl hover:bg-zinc-700 dark:hover:bg-zinc-200 transition-all hover:scale-105 hover:shadow-lg backdrop-blur-sm flex items-center gap-2 text-sm font-medium"
+              title="Download all indicator data as JSON file"
+            >
+              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+              </svg>
+              <span>Export Indicators JSON</span>
+            </button>
+          </div>
 
-        {/* Commodity & Asset Indicators (3 cards) - Row 3 */}
-        <IndicatorCard indicator={data.indicators.crudeOil} aiComment={aiComments.OIL} isLoadingComments={isLoadingComments} index={6} />
-        <IndicatorCard indicator={data.indicators.copperGoldRatio} aiComment={aiComments['Cu/Au']} isLoadingComments={isLoadingComments} index={7} />
-        <IndicatorCard indicator={data.indicators.bitcoin} aiComment={aiComments.BTC} isLoadingComments={isLoadingComments} index={8} />
+          {/* My Watchlist Section */}
+          {favorites.length > 0 && (
+            <div className="mb-12">
+              <div className="mb-6">
+                <h2 className="text-xl font-bold text-zinc-900 dark:text-zinc-50 flex items-center gap-2">
+                  <span className="w-2 h-6 bg-rose-500 rounded-full"></span>
+                  My Watchlist
+                </h2>
+                <p className="text-sm text-zinc-500 mt-1">5-year price trends for your favorite stocks</p>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                {favorites.map((stock) => (
+                  <StockPriceChart key={stock.code} code={stock.code} name={stock.name} />
+                ))}
+              </div>
+            </div>
+          )}
 
-        {/* Market Sentiment Indicators (2 cards) - Row 4 */}
-        <IndicatorCard indicator={data.indicators.pmi} aiComment={aiComments.MFG} isLoadingComments={isLoadingComments} index={9} />
-        <IndicatorCard indicator={data.indicators.putCallRatio} aiComment={aiComments.VIX} isLoadingComments={isLoadingComments} index={10} />
-      </div>
+          <div className="mb-6">
+            <h2 className="text-xl font-bold text-zinc-900 dark:text-zinc-50 flex items-center gap-2">
+              <span className="w-2 h-6 bg-zinc-900 dark:bg-zinc-50 rounded-full"></span>
+              Macro Indicators
+            </h2>
+          </div>
 
-      <AIPrediction dashboardData={data} />
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 mb-8">
+            {/* Macro Indicators (6 cards) - Rows 1-2 */}
+            <IndicatorCard indicator={data.indicators.us10yYield} aiComment={aiComments.US10Y} isLoadingComments={isLoadingComments} index={0} />
+            <IndicatorCard indicator={data.indicators.dxy} aiComment={aiComments.DXY} isLoadingComments={isLoadingComments} index={1} />
+            <IndicatorCard indicator={data.indicators.highYieldSpread} aiComment={aiComments.HYS} isLoadingComments={isLoadingComments} index={2} />
+            <IndicatorCard indicator={data.indicators.m2MoneySupply} aiComment={aiComments.M2} isLoadingComments={isLoadingComments} index={3} />
+            <IndicatorCard indicator={data.indicators.cpi} aiComment={aiComments.CPI} isLoadingComments={isLoadingComments} index={4} />
+            <IndicatorCard indicator={data.indicators.payems} aiComment={aiComments.PAYEMS} isLoadingComments={isLoadingComments} index={5} />
+
+            {/* Commodity & Asset Indicators (3 cards) - Row 3 */}
+            <IndicatorCard indicator={data.indicators.crudeOil} aiComment={aiComments.OIL} isLoadingComments={isLoadingComments} index={6} />
+            <IndicatorCard indicator={data.indicators.copperGoldRatio} aiComment={aiComments['Cu/Au']} isLoadingComments={isLoadingComments} index={7} />
+            <IndicatorCard indicator={data.indicators.bitcoin} aiComment={aiComments.BTC} isLoadingComments={isLoadingComments} index={8} />
+
+            {/* Market Sentiment Indicators (2 cards) - Row 4 */}
+            <IndicatorCard indicator={data.indicators.pmi} aiComment={aiComments.MFG} isLoadingComments={isLoadingComments} index={9} />
+            <IndicatorCard indicator={data.indicators.putCallRatio} aiComment={aiComments.VIX} isLoadingComments={isLoadingComments} index={10} />
+          </div>
+
+          {/* Korean Market Section */}
+          <div className="mb-6">
+            <h2 className="text-xl font-bold text-zinc-900 dark:text-zinc-50 flex items-center gap-2">
+              <span className="w-2 h-6 bg-blue-500 rounded-full"></span>
+              Korean Market (Key Indicators)
+            </h2>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 mb-8">
+            <IndicatorCard indicator={data.indicators.kospi} aiComment={aiComments.KOSPI} isLoadingComments={isLoadingComments} index={11} />
+            <IndicatorCard indicator={data.indicators.kosdaq} aiComment={aiComments.KOSDAQ} isLoadingComments={isLoadingComments} index={12} />
+            <IndicatorCard indicator={data.indicators.samsungElec} aiComment={aiComments.SAMSUNG} isLoadingComments={isLoadingComments} index={13} />
+          </div>
+
+          <AIPrediction dashboardData={data} />
+        </>
+      ) : (
+        <KoreanStocksView />
+      )}
 
       {loading && (
         <div className="mt-4 text-center">

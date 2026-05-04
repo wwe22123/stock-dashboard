@@ -1,6 +1,23 @@
 import { IndicatorData } from '@/lib/types/indicators';
 import MiniChart from './MiniChart';
 
+const DESCRIPTIONS: Record<string, string> = {
+  US10Y:  '미국 장기금리 기준. 상승 시 성장주·채권 가격 하락 압력',
+  DXY:    '달러 강세 척도. 상승 시 신흥국·원자재 전반 부담',
+  HYS:    '정크본드 가산금리. 상승 시 신용위험 확대·위험회피 신호',
+  M2:     '시중 유동성 총량. 감소 시 금융시장 유동성 축소',
+  CPI:    '인플레이션 측정. 상승 시 연준 긴축 압력 증가',
+  PAYEMS: '미국 경기 바로미터. 고용 강세는 소비·금리 상승으로 연결',
+  OIL:    '글로벌 경기·에너지 비용 지표. 원가·물가에 직접 영향',
+  'Cu/Au':'경기낙관(구리) vs 안전자산(금) 비율. 상승 시 경기회복 기대',
+  BTC:    '위험자산 심리·유동성 선행 지표',
+  MFG:    '제조업 경기 방향성. 100 상회 시 확장, 하회 시 수축',
+  VIX:    '시장 변동성·불확실성. 20↑ 불안, 30↑ 공포 국면',
+  KOSPI:  '한국 대표 주가지수. 외국인 수급·환율 영향 민감',
+  KOSDAQ: '한국 중소·기술주 지수. 성장주 심리 반영',
+  SAMSUNG:'삼성전자 주가. 반도체 업황·KOSPI 전체 방향성과 연동',
+};
+
 interface IndicatorCardProps {
   indicator: IndicatorData;
   aiComment?: string;
@@ -45,9 +62,14 @@ export default function IndicatorCard({ indicator, aiComment, isLoadingComments 
             <h3 className="text-sm font-medium text-zinc-500 dark:text-zinc-300">
               {indicator.name}
             </h3>
-            <p className="text-xs text-zinc-400 dark:text-zinc-400 mt-1">
+            <p className="text-xs text-zinc-400 dark:text-zinc-500 mt-0.5">
               {indicator.symbol}
             </p>
+            {DESCRIPTIONS[indicator.symbol] && (
+              <p className="text-xs text-zinc-400 dark:text-zinc-500 mt-1.5 leading-relaxed">
+                {DESCRIPTIONS[indicator.symbol]}
+              </p>
+            )}
           </div>
         </div>
 

@@ -104,30 +104,52 @@ async function fetchFREDData(seriesId: string, limit: number = 40): Promise<{ cu
   url.searchParams.append('sort_order', 'desc');
   url.searchParams.append('limit', limit.toString());
 
-  const response = await fetch(url.toString(), { next: { revalidate: 300 } });
+  try {
+    const response = await fetch(url.toString(), { 
+      next: { revalidate: 300 },
+      signal: AbortSignal.timeout(5000) // 5s timeout
+    });
 
-  if (!response.ok) {
-    throw new Error(`FRED API error: ${response.statusText}`);
+    if (!response.ok) {
+      console.warn(`[FRED API] Error fetching ${seriesId}: ${response.status} ${response.statusText}`);
+      throw new Error(`FRED API error: ${response.statusText}`);
+    }
+
+    const data: FREDResponse = await response.json();
+
+    if (!data.observations || data.observations.length < 2) {
+      throw new Error('Insufficient data from FRED API');
+    }
+
+    // Filter out invalid values (FRED uses '.' for missing data)
+    const validObs = data.observations.filter(obs => obs.value !== '.' && !isNaN(parseFloat(obs.value)));
+    
+    if (validObs.length < 2) {
+      throw new Error('Insufficient valid data points from FRED API');
+    }
+
+    const current = parseFloat(validObs[0].value);
+    const previous = parseFloat(validObs[1].value);
+
+    const history: HistoricalDataPoint[] = validObs
+      .slice()
+      .reverse()
+      .map(obs => ({
+        date: obs.date,
+        value: parseFloat(obs.value),
+      }));
+
+    return { current, previous, history };
+  } catch (error) {
+    console.error(`[FRED API] Critical failure for ${seriesId}:`, error);
+    
+    // Return safe fallback data to prevent dashboard crash
+    return {
+      current: 0,
+      previous: 0,
+      history: [{ date: new Date().toISOString().split('T')[0], value: 0 }]
+    };
   }
-
-  const data: FREDResponse = await response.json();
-
-  if (!data.observations || data.observations.length < 2) {
-    throw new Error('Insufficient data from FRED API');
-  }
-
-  const current = parseFloat(data.observations[0].value);
-  const previous = parseFloat(data.observations[1].value);
-
-  const history: HistoricalDataPoint[] = data.observations
-    .reverse()
-    .filter(obs => obs.value !== '.')
-    .map(obs => ({
-      date: obs.date,
-      value: parseFloat(obs.value),
-    }));
-
-  return { current, previous, history };
 }
 
 async function fetchYahooFinanceData(symbol: string): Promise<{ current: number; previous: number; history: HistoricalDataPoint[] }> {
@@ -647,6 +669,88 @@ export async function getNFP(): Promise<IndicatorData> {
   }
 }
 
+export async function getKOSPI(): Promise<IndicatorData> {
+  try {
+    const { current, history } = await fetchYahooFinanceData('^KS11');
+
+    const { change, changePercent } = calculatePeriodChange(current, history, 1);
+    const { change: change7d, changePercent: changePercent7d } = calculateCalendarDayChange(current, history, 7);
+    const { change: change30d, changePercent: changePercent30d } = calculateCalendarDayChange(current, history, 30);
+
+    return {
+      name: 'KOSPI',
+      symbol: 'KOSPI',
+      value: current,
+      change: change ?? 0,
+      changePercent: changePercent ?? 0,
+      change7d,
+      changePercent7d,
+      change30d,
+      changePercent30d,
+      lastUpdated: new Date().toISOString(),
+      history,
+    };
+  } catch (error) {
+    console.error('Error fetching KOSPI:', error);
+    throw error;
+  }
+}
+
+export async function getKOSDAQ(): Promise<IndicatorData> {
+  try {
+    const { current, history } = await fetchYahooFinanceData('^KQ11');
+
+    const { change, changePercent } = calculatePeriodChange(current, history, 1);
+    const { change: change7d, changePercent: changePercent7d } = calculateCalendarDayChange(current, history, 7);
+    const { change: change30d, changePercent: changePercent30d } = calculateCalendarDayChange(current, history, 30);
+
+    return {
+      name: 'KOSDAQ',
+      symbol: 'KOSDAQ',
+      value: current,
+      change: change ?? 0,
+      changePercent: changePercent ?? 0,
+      change7d,
+      changePercent7d,
+      change30d,
+      changePercent30d,
+      lastUpdated: new Date().toISOString(),
+      history,
+    };
+  } catch (error) {
+    console.error('Error fetching KOSDAQ:', error);
+    throw error;
+  }
+}
+
+export async function getSamsungElec(): Promise<IndicatorData> {
+  try {
+    const { current, history } = await fetchYahooFinanceData('005930.KS');
+
+    const { change, changePercent } = calculatePeriodChange(current, history, 1);
+    const { change: change7d, changePercent: changePercent7d } = calculateCalendarDayChange(current, history, 7);
+    const { change: change30d, changePercent: changePercent30d } = calculateCalendarDayChange(current, history, 30);
+
+    return {
+      name: 'Samsung Electronics',
+      symbol: 'SAMSUNG',
+      value: current,
+      change: change ?? 0,
+      changePercent: changePercent ?? 0,
+      change7d,
+      changePercent7d,
+      change30d,
+      changePercent30d,
+      lastUpdated: new Date().toISOString(),
+      unit: 'KRW',
+      history,
+    };
+  } catch (error) {
+    console.error('Error fetching Samsung Electronics:', error);
+    throw error;
+  }
+}
+
 /**
  * Generate AI comments for all indicators using batch processing
  *
@@ -667,6 +771,9 @@ export async function generateAIComments(indicators: {
   pmi: IndicatorData;
   putCallRatio: IndicatorData;
   bitcoin: IndicatorData;
+  kospi: IndicatorData;
+  kosdaq: IndicatorData;
+  samsungElec: IndicatorData;
 }): Promise<Record<string, string | undefined>> {
   const indicatorMap: Array<{ symbol: string; data: IndicatorData }> = [
     { symbol: 'US10Y', data: indicators.us10yYield },
@@ -680,12 +787,15 @@ export async function generateAIComments(indicators: {
     { symbol: 'MFG', data: indicators.pmi },
     { symbol: 'VIX', data: indicators.putCallRatio },
     { symbol: 'BTC', data: indicators.bitcoin },
+    { symbol: 'KOSPI', data: indicators.kospi },
+    { symbol: 'KOSDAQ', data: indicators.kosdaq },
+    { symbol: 'SAMSUNG', data: indicators.samsungElec },
   ];
 
   // Result object to collect all comments
   const comments: Record<string, string | undefined> = {};
 
-  console.log('[generateAIComments] Starting batch AI comment generation for 11 indicators');
+  console.log('[generateAIComments] Starting batch AI comment generation for 14 indicators');
   const startTime = Date.now();
 
   // Step 1: Check cache for all indicators (parallel - fast)
@@ -774,6 +884,9 @@ export async function getAllIndicators() {
     pmi,
     putCallRatio,
     bitcoin,
+    kospi,
+    kosdaq,
+    samsungElec,
   ] = await Promise.all([
     getUS10YYield(),
     getDXY(),
@@ -786,6 +899,9 @@ export async function getAllIndicators() {
     getPMI(),
     getPutCallRatio(),
     getBitcoin(),
+    getKOSPI(),                  // NEW: Korean Market
+    getKOSDAQ(),                 // NEW: Korean Market
+    getSamsungElec(),            // NEW: Korean Market
   ]);
 
   const indicators = {
@@ -800,9 +916,12 @@ export async function getAllIndicators() {
     pmi,
     putCallRatio,
     bitcoin,
+    kospi,           // NEW
+    kosdaq,          // NEW
+    samsungElec,     // NEW
   };
 
-  console.log('[getAllIndicators] Completed with 11 indicators');
+  console.log('[getAllIndicators] Completed with 14 indicators');
 
   return indicators;
 }

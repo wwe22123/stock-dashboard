@@ -8,7 +8,8 @@ export function buildIndicatorCommentsPrompt(
   const indicatorDescriptions = indicators.map(({ symbol, data }) => {
     const isMonthly = symbol === 'MFG' || symbol === 'M2' || symbol === 'CPI' || symbol === 'PAYEMS';
     const periodContext = formatPeriodChanges(data, isMonthly);
-    return `${symbol} (${data.name}): ${data.value.toFixed(2)}${data.unit || ''} [${periodContext}]`;
+    const valueStr = symbol === 'SAMSUNG' ? data.value.toLocaleString() : data.value.toFixed(2);
+    return `${symbol} (${data.name}): ${valueStr}${data.unit || ''} [${periodContext}]`;
   }).join('\n');
 
   const symbolList = indicators.map(({ symbol }) => symbol).join(', ');

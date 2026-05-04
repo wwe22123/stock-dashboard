@@ -55,6 +55,11 @@ export interface DashboardData {
     // Inflation & Employment indicators (Phase 11)
     cpi: IndicatorData;     // Consumer Price Index
     payems: IndicatorData;  // Total Nonfarm Employment (PAYEMS)
+
+    // Korean Market indicators
+    kospi: IndicatorData;
+    kosdaq: IndicatorData;
+    samsungElec: IndicatorData;
   };
   timestamp: string;
 }

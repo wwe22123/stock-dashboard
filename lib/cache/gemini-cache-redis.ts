@@ -20,6 +20,9 @@ interface ParsedHash {
   pmi: number;
   vix: number;
   btc: number;
+  kospi: number;
+  kosdaq: number;
+  samsung: number;
   [key: string]: string | number; // Allow dynamic indexing
 }
 
@@ -34,13 +37,28 @@ const TTL_SECONDS = 24 * 60 * 60; // 24 hours
  * - Global replication for low latency
  */
 class GeminiCacheRedis {
-  private redis: Redis;
+  private redis: Redis | null = null;
+  private disabled: boolean = false;
 
   constructor() {
-    this.redis = new Redis({
-      url: process.env.UPSTASH_REDIS_REST_URL!,
-      token: process.env.UPSTASH_REDIS_REST_TOKEN!,
-    });
+    const url = process.env.UPSTASH_REDIS_REST_URL;
+    const token = process.env.UPSTASH_REDIS_REST_TOKEN;
+
+    if (!url || !token) {
+      console.warn('[GeminiCacheRedis] Upstash Redis environment variables missing. Caching disabled.');
+      this.disabled = true;
+      return;
+    }
+
+    try {
+      this.redis = new Redis({
+        url,
+        token,
+      });
+    } catch (error) {
+      console.error('[GeminiCacheRedis] Failed to initialize Redis client:', error);
+      this.disabled = true;
+    }
   }
 
   /**
@@ -50,6 +68,8 @@ class GeminiCacheRedis {
     dashboardData: DashboardData,
     modelName: string
   ): Promise<MarketPrediction | null> {
+    if (this.disabled || !this.redis) return null;
+
     const hash = this.hashData(dashboardData, modelName);
     const key = `${CACHE_PREFIX}${hash}`;
 
@@ -78,6 +98,8 @@ class GeminiCacheRedis {
     prediction: MarketPrediction,
     modelName: string
   ): Promise<void> {
+    if (this.disabled || !this.redis) return;
+
     const hash = this.hashData(dashboardData, modelName);
     const key = `${CACHE_PREFIX}${hash}`;
     const fallbackKey = `${FALLBACK_PREFIX}${Date.now()}`;
@@ -120,6 +142,9 @@ class GeminiCacheRedis {
       pmi: parseFloat(parsed.pmi),
       vix: parseFloat(parsed.vix),
       btc: parseFloat(parsed.btc),
+      kospi: parseFloat(parsed.kospi || '0'),
+      kosdaq: parseFloat(parsed.kosdaq || '0'),
+      samsung: parseFloat(parsed.samsung || '0'),
     };
   }
 
@@ -133,7 +158,7 @@ class GeminiCacheRedis {
     // Parse all cached hashes to numeric values
     const allValues = allCachedPredictions.map(p => this.parseHash(p.dataHash));
 
-    const keys = ['us10y', 'dxy', 'spread', 'm2', 'oil', 'ratio', 'pmi', 'vix', 'btc'];
+    const keys = ['us10y', 'dxy', 'spread', 'm2', 'oil', 'ratio', 'pmi', 'vix', 'btc', 'kospi', 'kosdaq', 'samsung'];
     const ranges: Record<string, number> = {};
 
     // Calculate min-max range for each indicator
@@ -177,6 +202,9 @@ class GeminiCacheRedis {
       pmi: 0.15,      // 15 * 0.01
       vix: 0.9,       // 90 * 0.01
       btc: 1000,      // 100000 * 0.01
+      kospi: 30,      // 3000 * 0.01
+      kosdaq: 10,     // 1000 * 0.01
+      samsung: 1000,   // 100000 * 0.01
     };
 
     let sumSquaredDiffs = 0;
@@ -223,6 +251,8 @@ class GeminiCacheRedis {
     currentData: DashboardData,
     modelName: string
   ): Promise<MarketPrediction | null> {
+    if (this.disabled || !this.redis) return null;
+
     try {
       const keys = await this.redis.keys(`${FALLBACK_PREFIX}*`);
 
@@ -306,6 +336,8 @@ class GeminiCacheRedis {
    * Get latest valid prediction for fallback (timestamp-based only)
    */
   async getLatestValidPrediction(): Promise<MarketPrediction | null> {
+    if (this.disabled || !this.redis) return null;
+
     try {
       // Get all fallback keys
       const keys = await this.redis.keys(`${FALLBACK_PREFIX}*`);
@@ -354,6 +386,9 @@ class GeminiCacheRedis {
       pmi: data.indicators.pmi.value.toFixed(1),
       vix: data.indicators.putCallRatio.value.toFixed(1),
       btc: (Math.round(data.indicators.bitcoin.value / 500) * 500).toFixed(0),
+      kospi: data.indicators.kospi.value.toFixed(1),
+      kosdaq: data.indicators.kosdaq.value.toFixed(1),
+      samsung: (Math.round(data.indicators.samsungElec.value / 500) * 500).toFixed(0),
     };
 
     return JSON.stringify(rounded);
@@ -363,6 +398,8 @@ class GeminiCacheRedis {
    * Cleanup old fallback keys (keep last 10)
    */
   private async cleanupFallbackKeys(): Promise<void> {
+    if (this.disabled || !this.redis) return;
+
     try {
       const keys = await this.redis.keys(`${FALLBACK_PREFIX}*`);
 
@@ -392,6 +429,8 @@ class GeminiCacheRedis {
    * Get cache statistics
    */
   async getStats(): Promise<{ predictionKeys: number; fallbackKeys: number }> {
+    if (this.disabled || !this.redis) return { predictionKeys: 0, fallbackKeys: 0 };
+
     try {
       const predictionKeys = await this.redis.keys(`${CACHE_PREFIX}*`);
       const fallbackKeys = await this.redis.keys(`${FALLBACK_PREFIX}*`);
@@ -410,6 +449,8 @@ class GeminiCacheRedis {
    * Clear all cache
    */
   async clear(): Promise<void> {
+    if (this.disabled || !this.redis) return;
+
     try {
       const allKeys = await this.redis.keys('gemini:*');
       if (allKeys.length > 0) {
