@@ -168,33 +168,31 @@ export default function Dashboard() {
     <div className="w-full">
       <div className="mb-8">
         <h1 className="text-3xl font-bold text-zinc-900 dark:text-zinc-50 mb-2">
-          Trade Dashboard
+          Stock Dashboard
         </h1>
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <p className="text-sm text-zinc-500 dark:text-zinc-400">
-            {activeTab === 'global' 
+            {activeTab === 'global'
               ? `Market indicators updated at ${data ? new Date(data.timestamp).toLocaleString() : '-'}`
-              : 'Korean stock market listings from Daum Finance'}
+              : '주식 대쉬보드 - 국내주식 템플릿'}
           </p>
-          
+
           <div className="flex items-center gap-2 p-1 bg-zinc-100 dark:bg-zinc-800/50 rounded-2xl w-fit">
             <button
               onClick={() => setActiveTab('global')}
-              className={`px-4 py-1.5 rounded-xl text-sm font-medium transition-all ${
-                activeTab === 'global'
+              className={`px-4 py-1.5 rounded-xl text-sm font-medium transition-all ${activeTab === 'global'
                   ? 'bg-white dark:bg-zinc-700 text-zinc-900 dark:text-zinc-50 shadow-sm'
                   : 'text-zinc-500 hover:text-zinc-700 dark:hover:text-zinc-300'
-              }`}
+                }`}
             >
               Global Market
             </button>
             <button
               onClick={() => setActiveTab('korean')}
-              className={`px-4 py-1.5 rounded-xl text-sm font-medium transition-all ${
-                activeTab === 'korean'
+              className={`px-4 py-1.5 rounded-xl text-sm font-medium transition-all ${activeTab === 'korean'
                   ? 'bg-white dark:bg-zinc-700 text-zinc-900 dark:text-zinc-50 shadow-sm'
                   : 'text-zinc-500 hover:text-zinc-700 dark:hover:text-zinc-300'
-              }`}
+                }`}
             >
               국내주식
             </button>

@@ -111,7 +111,21 @@ try {
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
       PRIMARY KEY (fetched_date, code_filter)
     );
+
+    CREATE TABLE IF NOT EXISTS report_analyses (
+      report_idx TEXT PRIMARY KEY,
+      summary TEXT,
+      meta TEXT,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
   `);
+
+  // Migration: add meta column to report_analyses if missing
+  const reportAnalysesCols = db.prepare("PRAGMA table_info(report_analyses)").all() as any[];
+  if (!reportAnalysesCols.some(c => c.name === 'meta')) {
+    console.log('[SQLiteCache] Migrating: Adding meta column to report_analyses');
+    db.exec('ALTER TABLE report_analyses ADD COLUMN meta TEXT');
+  }
 
   console.log('[SQLiteCache] Database initialized at', DB_PATH);
 } catch (error) {
@@ -189,6 +203,69 @@ export class SQLiteCache {
     }
   }
 
+  getCodesWithReportsInPastYear(): string[] {
+    try {
+      const codes = new Set<string>();
+
+      // Parse all __all__ cache entries fetched within the past year
+      const allRows = db.prepare(
+        "SELECT data FROM analyst_reports WHERE code_filter LIKE '__all__%' AND fetched_date >= date('now', '-1 year') ORDER BY created_at DESC"
+      ).all() as { data: string }[];
+      for (const row of allRows) {
+        try {
+          const reports = JSON.parse(row.data) as { stockCode?: string }[];
+          for (const r of reports) {
+            if (r.stockCode) codes.add(r.stockCode);
+          }
+        } catch { /* skip */ }
+      }
+
+      // Also include per-code entries from the past year
+      const perCodeRows = db.prepare(
+        "SELECT code_filter FROM analyst_reports WHERE code_filter NOT LIKE '__all__%' AND fetched_date >= date('now', '-1 year')"
+      ).all() as { code_filter: string }[];
+      for (const r of perCodeRows) {
+        const code = r.code_filter.split('__')[0];
+        if (code) codes.add(code);
+      }
+
+      return [...codes];
+    } catch {
+      return [];
+    }
+  }
+
+  getReportsForCodeInPastYear(code: string): any[] {
+    try {
+      const allRows = db.prepare(
+        "SELECT data FROM analyst_reports WHERE code_filter LIKE '__all__%' AND fetched_date >= date('now', '-1 year') ORDER BY fetched_date DESC"
+      ).all() as { data: string }[];
+
+      const seen = new Set<string>();
+      const results: any[] = [];
+
+      for (const row of allRows) {
+        try {
+          const reports = JSON.parse(row.data) as any[];
+          for (const r of reports) {
+            if (r.stockCode === code) {
+              const key = r.reportIdx ?? `${r.date}_${r.title}`;
+              if (!seen.has(key)) {
+                seen.add(key);
+                results.push(r);
+              }
+            }
+          }
+        } catch { /* skip */ }
+      }
+
+      results.sort((a, b) => b.date.localeCompare(a.date));
+      return results;
+    } catch {
+      return [];
+    }
+  }
+
   getReports(codeFilter: string): any[] | null {
     try {
       const row = db.prepare('SELECT data FROM analyst_reports WHERE code_filter = ? ORDER BY created_at DESC LIMIT 1')
@@ -211,6 +288,44 @@ export class SQLiteCache {
       console.log(`[SQLiteCache] Stored ${reports.length} reports for ${today} (filter: "${codeFilter}")`);
     } catch (error) {
       console.error('[SQLiteCache] Error setting reports:', error);
+    }
+  }
+
+  getReportAnalysis(idx: string): object | null {
+    try {
+      const row = db.prepare('SELECT summary FROM report_analyses WHERE report_idx = ?').get(idx) as { summary: string } | undefined;
+      if (row) {
+        console.log(`[SQLiteCache] Hit report analysis for ${idx}`);
+        return JSON.parse(row.summary);
+      }
+    } catch (error) {
+      console.error('[SQLiteCache] Error getting report analysis:', error);
+    }
+    return null;
+  }
+
+  setReportAnalysis(idx: string, summary: object, meta?: object): void {
+    try {
+      db.prepare('INSERT OR REPLACE INTO report_analyses (report_idx, summary, meta) VALUES (?, ?, ?)')
+        .run(idx, JSON.stringify(summary), meta ? JSON.stringify(meta) : null);
+      console.log(`[SQLiteCache] Stored report analysis for ${idx}`);
+    } catch (error) {
+      console.error('[SQLiteCache] Error setting report analysis:', error);
+    }
+  }
+
+  getAllReportAnalyses(): Array<{ report_idx: string; summary: object; meta: object | null; created_at: string }> {
+    try {
+      const rows = db.prepare('SELECT report_idx, summary, meta, created_at FROM report_analyses ORDER BY created_at DESC').all() as any[];
+      return rows.map(r => ({
+        report_idx: r.report_idx,
+        summary: JSON.parse(r.summary),
+        meta: r.meta ? JSON.parse(r.meta) : null,
+        created_at: r.created_at,
+      }));
+    } catch (error) {
+      console.error('[SQLiteCache] Error getting all report analyses:', error);
+      return [];
     }
   }
 

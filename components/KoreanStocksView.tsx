@@ -1,14 +1,40 @@
 'use client';
 
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useRef, Fragment } from 'react';
 import { KStock } from '@/lib/api/korean-stocks';
 import MarketHeatmap from './MarketHeatmap';
 import StockReportsView from './StockReportsView';
+
+interface InlineReport {
+  date: string;
+  title: string;
+  rating: string;
+  firm: string;
+  analyst: string;
+  targetPrice: number | null;
+  reportIdx?: string;
+  pdfLink?: string;
+}
+
+function ratingBadge(rating: string) {
+  const r = rating.toLowerCase();
+  if (r.includes('매수') || r.includes('buy') || r.includes('비중확대') || r.includes('outperform'))
+    return 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400';
+  if (r.includes('중립') || r.includes('hold') || r.includes('neutral'))
+    return 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400';
+  if (r.includes('매도') || r.includes('sell') || r.includes('비중축소'))
+    return 'bg-rose-100 text-rose-700 dark:bg-rose-900/30 dark:text-rose-400';
+  return 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400';
+}
 
 export default function KoreanStocksView() {
   const [stocks, setStocks] = useState<KStock[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
+  const [expandedCode, setExpandedCode] = useState<string | null>(null);
+  const [rowReports, setRowReports] = useState<Record<string, InlineReport[]>>({});
+  const [rowReportsLoading, setRowReportsLoading] = useState<string | null>(null);
+  const [codesWithReports, setCodesWithReports] = useState<Set<string>>(new Set());
   const [syncing, setSyncing] = useState(false);
   const [priceRefreshing, setPriceRefreshing] = useState(false);
   const [lastPriceRefresh, setLastPriceRefresh] = useState<Date | null>(null);
@@ -43,6 +69,33 @@ export default function KoreanStocksView() {
   useEffect(() => {
     fetchStocks();
   }, [fetchStocks]);
+
+  useEffect(() => {
+    fetch('/api/stocks/korean/reports?codesOnly=true')
+      .then(r => r.json())
+      .then(data => setCodesWithReports(new Set(data.codes || [])))
+      .catch(() => {});
+  }, []);
+
+  const handleRowClick = async (code: string) => {
+    if (expandedCode === code) {
+      setExpandedCode(null);
+      return;
+    }
+    setExpandedCode(code);
+    if (rowReports[code]) return; // already fetched
+
+    setRowReportsLoading(code);
+    try {
+      const res = await fetch(`/api/stocks/korean/reports?code=${code}&allYear=true`);
+      const data = await res.json();
+      setRowReports(prev => ({ ...prev, [code]: data.reports || [] }));
+    } catch {
+      setRowReports(prev => ({ ...prev, [code]: [] }));
+    } finally {
+      setRowReportsLoading(null);
+    }
+  };
 
   const handlePriceRefresh = async () => {
     setPriceRefreshing(true);
@@ -150,10 +203,6 @@ export default function KoreanStocksView() {
     <div className="w-full">
       <div className="mb-12">
         <StockReportsView />
-      </div>
-
-      <div className="border-t border-zinc-200 dark:border-zinc-800 pt-12 mb-12">
-        <MarketHeatmap />
       </div>
 
       <div className="border-t border-zinc-200 dark:border-zinc-800 pt-8 mb-8">
@@ -305,53 +354,121 @@ export default function KoreanStocksView() {
                 ))
               ) : stocks.length > 0 ? (
                 stocks.map((stock) => {
-                  const gap = stock.srim_price && stock.current_price 
-                    ? ((stock.srim_price - stock.current_price) / stock.current_price) * 100 
+                  const gap = stock.srim_price && stock.current_price
+                    ? ((stock.srim_price - stock.current_price) / stock.current_price) * 100
                     : null;
+                  const hasReports = codesWithReports.has(stock.code);
+                  const isExpanded = expandedCode === stock.code;
+                  const reports = rowReports[stock.code];
+                  const isLoadingReports = rowReportsLoading === stock.code;
 
                   return (
-                    <tr key={stock.code} className="hover:bg-zinc-50 dark:hover:bg-zinc-800/50 transition-colors">
-                      <td className="px-6 py-4 font-mono text-sm">{stock.code}</td>
-                      <td className="px-6 py-4 font-medium text-zinc-900 dark:text-zinc-100">{stock.name}</td>
-                      <td className="px-6 py-4">
-                        <span className={`px-2 py-1 rounded-md text-xs font-medium ${
-                          stock.market === 'KOSPI' ? 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300' : 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-300'
-                        }`}>
-                          {stock.market}
-                        </span>
-                      </td>
-                      <td className="px-6 py-4 text-right font-mono text-sm text-zinc-600 dark:text-zinc-400">
-                        {stock.roe ? `${stock.roe.toFixed(2)}%` : '-'}
-                      </td>
-                      <td className="px-6 py-4 text-right font-mono text-sm text-zinc-900 dark:text-zinc-100">
-                        {stock.current_price ? `₩${Math.round(stock.current_price).toLocaleString()}` : '-'}
-                      </td>
-                      <td className="px-6 py-4 text-right font-bold text-amber-600 dark:text-amber-400">
-                        {stock.srim_price ? `₩${Math.round(stock.srim_price).toLocaleString()}` : '-'}
-                      </td>
-                      <td className="px-6 py-4 text-right">
-                        {gap !== null ? (
-                          <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold ${
-                            gap > 0 
-                              ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400' 
-                              : 'bg-rose-100 text-rose-700 dark:bg-rose-900/30 dark:text-rose-400'
-                          }`}>
-                            {gap > 0 ? '+' : ''}{gap.toFixed(1)}%
-                          </span>
-                        ) : '-'}
-                      </td>
-                    <td className="px-6 py-4 text-center">
-                      <button 
-                        onClick={() => toggleFavorite(stock.code)}
-                        className={`transition-all hover:scale-125 ${stock.is_favorite ? 'text-rose-500' : 'text-zinc-300 dark:text-zinc-600'}`}
+                    <Fragment key={stock.code}>
+                      <tr
+                        onClick={hasReports ? () => handleRowClick(stock.code) : undefined}
+                        className={`transition-colors ${hasReports ? 'cursor-pointer hover:bg-zinc-50 dark:hover:bg-zinc-800/50' : ''} ${isExpanded ? 'bg-zinc-50 dark:bg-zinc-800/30' : ''}`}
                       >
-                        <svg className="w-6 h-6" fill={stock.is_favorite ? 'currentColor' : 'none'} stroke="currentColor" viewBox="0 0 24 24">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z" />
-                        </svg>
-                      </button>
-                    </td>
-                  </tr>
-                );
+                        <td className="px-6 py-4 font-mono text-sm">
+                          <div className="flex items-center gap-1.5">
+                            {hasReports && (
+                              <svg className={`w-3 h-3 text-zinc-400 flex-shrink-0 transition-transform ${isExpanded ? 'rotate-90' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+                              </svg>
+                            )}
+                            {stock.code}
+                          </div>
+                        </td>
+                        <td className="px-6 py-4 font-medium text-zinc-900 dark:text-zinc-100">{stock.name}</td>
+                        <td className="px-6 py-4">
+                          <span className={`px-2 py-1 rounded-md text-xs font-medium ${
+                            stock.market === 'KOSPI' ? 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300' : 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-300'
+                          }`}>
+                            {stock.market}
+                          </span>
+                        </td>
+                        <td className="px-6 py-4 text-right font-mono text-sm text-zinc-600 dark:text-zinc-400">
+                          {stock.roe ? `${stock.roe.toFixed(2)}%` : '-'}
+                        </td>
+                        <td className="px-6 py-4 text-right font-mono text-sm text-zinc-900 dark:text-zinc-100">
+                          {stock.current_price ? `₩${Math.round(stock.current_price).toLocaleString()}` : '-'}
+                        </td>
+                        <td className="px-6 py-4 text-right font-bold text-amber-600 dark:text-amber-400">
+                          {stock.srim_price ? `₩${Math.round(stock.srim_price).toLocaleString()}` : '-'}
+                        </td>
+                        <td className="px-6 py-4 text-right">
+                          {gap !== null ? (
+                            <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold ${
+                              gap > 0
+                                ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400'
+                                : 'bg-rose-100 text-rose-700 dark:bg-rose-900/30 dark:text-rose-400'
+                            }`}>
+                              {gap > 0 ? '+' : ''}{gap.toFixed(1)}%
+                            </span>
+                          ) : '-'}
+                        </td>
+                        <td className="px-6 py-4 text-center">
+                          <button
+                            onClick={(e) => { e.stopPropagation(); toggleFavorite(stock.code); }}
+                            className={`transition-all hover:scale-125 ${stock.is_favorite ? 'text-rose-500' : 'text-zinc-300 dark:text-zinc-600'}`}
+                          >
+                            <svg className="w-6 h-6" fill={stock.is_favorite ? 'currentColor' : 'none'} stroke="currentColor" viewBox="0 0 24 24">
+                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z" />
+                            </svg>
+                          </button>
+                        </td>
+                      </tr>
+
+                      {isExpanded && (
+                        <tr className="bg-zinc-50/80 dark:bg-zinc-900/40">
+                          <td colSpan={8} className="px-8 py-3 border-b border-zinc-200 dark:border-zinc-800">
+                            {isLoadingReports ? (
+                              <div className="flex items-center gap-2 py-2 text-sm text-zinc-400">
+                                <svg className="w-4 h-4 animate-spin" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                                </svg>
+                                리포트 조회 중...
+                              </div>
+                            ) : reports && reports.length > 0 ? (
+                              <div className="space-y-0 divide-y divide-zinc-200 dark:divide-zinc-700/50">
+                                {reports.slice(0, 5).map((r, i) => (
+                                  <div key={i} className="flex items-center gap-4 py-2 text-xs">
+                                    <span className="text-zinc-400 w-20 flex-shrink-0">{r.date}</span>
+                                    <span className={`px-1.5 py-0.5 rounded text-xs font-medium flex-shrink-0 ${ratingBadge(r.rating)}`}>{r.rating}</span>
+                                    <span className="text-zinc-700 dark:text-zinc-300 flex-1 truncate">{r.title}</span>
+                                    <span className="text-zinc-400 flex-shrink-0">{r.firm} · {r.analyst}</span>
+                                    {r.targetPrice && (
+                                      <span className="text-amber-600 dark:text-amber-400 font-mono font-medium flex-shrink-0">
+                                        TP ₩{r.targetPrice.toLocaleString()}
+                                      </span>
+                                    )}
+                                    {r.reportIdx && (
+                                      <a
+                                        href={`/api/stocks/korean/reports/pdf?idx=${r.reportIdx}`}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        onClick={(e) => e.stopPropagation()}
+                                        className="flex-shrink-0 text-blue-500 hover:text-blue-600"
+                                        title="PDF 보기"
+                                      >
+                                        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z" />
+                                        </svg>
+                                      </a>
+                                    )}
+                                  </div>
+                                ))}
+                                {reports.length > 5 && (
+                                  <p className="pt-2 text-xs text-zinc-400">+{reports.length - 5}개 더 있음 — 상단 리포트 탭에서 전체 확인</p>
+                                )}
+                              </div>
+                            ) : (
+                              <p className="py-2 text-xs text-zinc-400">이번 달 리포트가 없습니다.</p>
+                            )}
+                          </td>
+                        </tr>
+                      )}
+                    </Fragment>
+                  );
               })
             ) : (
               <tr>
@@ -388,6 +505,10 @@ export default function KoreanStocksView() {
           </div>
         </div>
       )}
+
+      <div className="border-t border-zinc-200 dark:border-zinc-800 pt-12 mt-12">
+        <MarketHeatmap />
+      </div>
 
     </div>
   );

@@ -108,7 +108,21 @@ async function fetchPage(baseUrl: string, page: number): Promise<{ rows: any[]; 
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
+
   const code = searchParams.get('code') || '';
+
+  // Fast path: return codes that have any cached report within the past year
+  if (searchParams.get('codesOnly') === 'true') {
+    const codes = sqliteCache.getCodesWithReportsInPastYear();
+    return NextResponse.json({ codes });
+  }
+
+  // Return all reports for a specific code across the past year (from cache only)
+  if (searchParams.get('allYear') === 'true' && code) {
+    const reports = sqliteCache.getReportsForCodeInPastYear(code);
+    return NextResponse.json({ success: true, reports });
+  }
+
   const refresh = searchParams.get('refresh') === 'true';
 
   // Crawl unit: month (YYYY-MM), default = current month

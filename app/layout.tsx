@@ -14,7 +14,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Trade Dashboard",
+  title: "Stock Dashboard",
   description: "시장 지표 및 AI 시장 예측 웹",
 };
 
